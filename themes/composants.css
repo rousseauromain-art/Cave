@@ -367,3 +367,71 @@ a.puce-mot { text-decoration: none; color: inherit; }
 .bar-svg .trait-etiquette { fill: var(--c-surface); fill-opacity: .92; }
 .bar-svg .trait-numero { font-size: 14px; }
 .formes button .bar-svg.trait { height: 44px; }
+
+/* ---- Fiche : synthèse de tête (S17) ---- */
+.identite { position: relative; overflow: hidden; background: var(--c-surface); border-radius: var(--rayon); padding: 16px 16px 14px; box-shadow: 0 10px 30px -18px var(--c-ombre-accent); display: flex; flex-direction: column; gap: 4px; }
+.identite h2 { margin: 0; font-family: var(--police-titre); font-weight: 600; font-size: 30px; line-height: 1.05; letter-spacing: -.01em; }
+.identite .lieu { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--c-texte-2); font-size: 14px; }
+.ruban { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ruban > span { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; border-radius: 14px; padding: 5px 10px; background: color-mix(in srgb, var(--c-accent) 10%, var(--c-surface)); color: var(--c-entete); white-space: nowrap; }
+.ruban .pastille { width: 10px; height: 10px; }
+.cepages-barre { display: flex; height: 32px; border-radius: 10px; overflow: hidden; margin-top: 10px; }
+.cepages-barre a { display: flex; align-items: center; padding: 0 10px; background: var(--c-accent); color: #FFFFFF; font-size: 12.5px; font-weight: 700; text-decoration: none; white-space: nowrap; overflow: hidden; min-width: 0; }
+.cepages-barre a + a { border-left: 1px solid rgba(255, 255, 255, .35); }
+.reponses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.reponse { background: var(--c-surface); border-radius: 18px; padding: 12px 10px; min-height: 124px; display: flex; flex-direction: column; gap: 3px; }
+.reponse small { font-size: 12px; font-weight: 600; color: var(--c-texte-2); }
+.reponse strong { font-family: var(--police-titre); font-size: 17px; line-height: 1.15; }
+.reponse > span { font-size: 12px; color: var(--c-texte-2); }
+.reponse > a { font-size: 12.5px; font-weight: 600; margin-top: auto; min-height: 32px; display: flex; align-items: center; }
+.reponse .mesurer { justify-content: center; border-radius: 10px; background: color-mix(in srgb, var(--c-accent) 10%, var(--c-surface)); color: var(--c-entete); text-decoration: none; }
+.reponse .radar { width: 100%; height: auto; max-height: 86px; }
+.reponse .pvt { white-space: nowrap; font-size: 11.5px; }
+.phase-apogee { color: var(--c-apogee); }
+.phase-jeunesse { color: var(--c-jeunesse); }
+.phase-declin { color: var(--c-declin); }
+.frise { position: relative; height: 8px; border-radius: 4px; margin-top: auto; background: linear-gradient(90deg, var(--c-jeunesse) 0 var(--j), var(--c-apogee) var(--j) var(--d), var(--c-declin) var(--d)); }
+.frise i { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--c-texte); }
+.jauge-reste { height: 8px; border-radius: 4px; margin-top: auto; background: color-mix(in srgb, var(--c-accent) 18%, var(--c-surface)); overflow: hidden; }
+.jauge-reste i { display: block; height: 100%; background: var(--c-accent); }
+.accords { background: var(--c-surface); border-radius: 18px; padding: 12px 14px; font-size: 14px; }
+.accords small { display: block; font-size: 12px; font-weight: 600; color: var(--c-texte-2); margin-bottom: 2px; }
+/* Reflet unique sur la carte d'identité à l'ouverture */
+.identite::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .8) 50%, transparent 65%); transform: translateX(-120%); animation: reflet 1.2s ease-out .45s 1 forwards; }
+@keyframes reflet { to { transform: translateX(120%); } }
+/* Balayage : la sonde ou l'OCR est en train de lire */
+.balayage { position: relative; overflow: hidden; }
+.balayage::after { content: ""; position: absolute; left: 0; right: 0; height: 34%; top: -34%; pointer-events: none; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--c-accent) 30%, transparent) 70%, color-mix(in srgb, var(--c-accent) 70%, transparent)); border-bottom: 2px solid var(--c-accent); animation: balayage 1.1s ease-in-out infinite; }
+@keyframes balayage { to { top: 100%; } }
+/* Vignette : état d'un coup d'œil */
+.etat-tuile { position: absolute; left: 6px; right: 6px; bottom: 6px; font-size: 11px; font-weight: 600; color: #FFFFFF; background: rgba(0, 0, 0, .45); border-radius: 10px; padding: 3px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.visuel:has(.etat-tuile) .coin-bas { bottom: 30px; }
+/* Transition vignette → fiche */
+::view-transition-group(bouteille) { animation-duration: .45s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .25s; }
+/* ---- Page d'entrée ---- */
+body.plein-ecran .entete, body.plein-ecran #nav { display: none; }
+body.plein-ecran #vue { padding: 0; }
+.entree { display: grid; grid-template-rows: auto 1fr 1fr; min-height: 100svh; color: #FFFFFF; }
+.entree-marque { background: #1C1013; padding: max(28px, env(safe-area-inset-top)) 24px 14px; font-family: var(--police-titre); font-size: 30px; font-weight: 700; }
+.entree-marque span { display: block; font-family: var(--police-texte); font-size: 13px; font-weight: 400; color: #D9C7CC; margin-top: 4px; }
+.porte { position: relative; border: 0; color: #FFFFFF; text-align: left; cursor: pointer; padding: 22px 24px; display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: end; overflow: hidden; font: inherit; }
+.porte-vin { background: radial-gradient(120% 90% at 85% 100%, #8E1A3D 0%, #4A0B22 60%, #2A0613 100%); }
+.porte-spiritueux { background: radial-gradient(120% 90% at 85% 100%, #D08A2E 0%, #7A4512 55%, #3E2008 100%); }
+.porte-texte { display: flex; flex-direction: column; gap: 6px; }
+.porte-titre { font-family: var(--police-titre); font-size: 42px; font-weight: 600; line-height: 1; }
+.porte-phrase { font-size: 14px; opacity: .92; max-width: 30ch; }
+.porte-compte { align-self: flex-start; margin-top: 8px; font-size: 13px; font-weight: 600; border: 1px solid rgba(255, 255, 255, .5); border-radius: 16px; padding: 5px 12px; }
+.porte-dessin { width: 120px; height: 170px; align-self: center; }
+.porte:focus-visible { outline: 3px solid var(--c-halo); outline-offset: -6px; }
+.vin-niveau { animation: remplir 2.4s cubic-bezier(.3, .7, .2, 1) .3s both; }
+@keyframes remplir { from { transform: translateY(46px); } to { transform: none; } }
+.lueur { animation: lueur 3.2s ease-in-out infinite alternate; }
+@keyframes lueur { from { opacity: .35; } to { opacity: .85; } }
+@media (prefers-reduced-motion: reduce) {
+  .identite::after, .balayage::after, .vin-niveau, .lueur { animation: none; }
+  .identite::after { display: none; }
+}
+.fiche-bouteille { display: flex; align-items: center; justify-content: center; height: 100%; padding: 20px 0 44px; }
+.fiche-bouteille .bar-svg { height: 100%; max-height: 230px; }
+.fiche-photo img ~ .fiche-bouteille { visibility: hidden; }

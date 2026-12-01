@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('https://cdn.jsdelivr.net/**', (r) => r.abort());
   await page.goto('./');
   await page.evaluate(async () => {
-    localStorage.clear();
+    localStorage.clear(); localStorage.setItem('cave.entree_faite', 'true'); localStorage.setItem('cave.sections_ouvertes', '["stock","profil","apogee"]');
     await new Promise((ok) => { const r = indexedDB.deleteDatabase('cave'); r.onsuccess = r.onerror = r.onblocked = ok; });
   });
   await page.goto('./#/cave');

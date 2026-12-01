@@ -8,9 +8,14 @@ import { urlPhoto } from '../../core/photos.js';
 import { radar, moyenne } from '../../core/ui/radar.js';
 import { contenuStock } from './stock.js';
 import { dessinerCourbe } from '../../core/ui/courbe.js';
+import { DRAPEAUX } from '../../data/drapeaux.js';
+import { silhouette, formeDe } from '../../core/ui/etagere.js';
+import { lire, ecrire } from '../../core/kv.js';
+import { EN_CAVE, libelleNiveau, versesRestants } from '../../core/inventaire.js';
 import { PHASES, SERVICE, MODELES, aerationPour, temperaturePour, reglagesService, prerequis, estimer, chargerTable } from '../../core/apogee.js';
 
-const ouverts = new Set(['stock', 'profil', 'apogee']);
+// Sections repliées par défaut (la synthèse de tête répond à l'essentiel) ; celles qu'on ouvre restent ouvertes sur cet appareil.
+const ouverts = new Set(lire('sections_ouvertes', []));
 
 // Informations utilisées par un calcul (apogée, aération) : présentes, manquantes, et ce qui est supposé à défaut.
 function listePrerequis(core, p, quoi) {
@@ -47,12 +52,95 @@ function anneau(heures, hmax = 24) {
   return svg;
 } // sections ouvertes par défaut, mémorisées le temps de la session
 
+// Rangement en une ligne : « Placard entrée · n° 1 et 2 ».
+function resumeRangement(p, rangements) {
+  const parLieu = new Map();
+  for (const b of (p.bouteilles || []).filter((x) => EN_CAVE.includes(x.etat))) {
+    const nom = rangements.get(b.rangement_id)?.nom || 'Non rangée';
+    if (!parLieu.has(nom)) parLieu.set(nom, []);
+    if (b.numero) parLieu.get(nom).push(b.numero);
+  }
+  const et = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} et ${l.at(-1)}` : String(l[0]));
+  return [...parLieu.entries()].map(([nom, n]) => (n.length ? `${nom} · n° ${et(n.sort((a, b) => a - b))}` : nom)).join(' ; ');
+}
+
+// Frise jeunesse → apogée → déclin, aujourd'hui marqué.
+function frise(core, p) {
+  const { h } = core;
+  const debut = p.millesime || p.apogee.debut - 2, fin = p.apogee.fin + Math.max(2, Math.round((p.apogee.fin - p.apogee.debut) / 2));
+  const pos = (an) => `${Math.max(0, Math.min(100, ((an - debut) / (fin - debut)) * 100))}%`;
+  const aujourdhui = new Date().getFullYear() + new Date().getMonth() / 12;
+  const f = h('div', { class: 'frise', 'aria-hidden': 'true' }, h('i', { style: { left: pos(aujourdhui) } }));
+  f.style.setProperty('--j', pos(p.apogee.debut));
+  f.style.setProperty('--d', pos(p.apogee.fin + 1));
+  return f;
+}
+
+// Synthèse de tête : identité, cépages, trois réponses (vin : quand, comment, profil ; spiritueux : reste, goût, dégustations), accords.
+function synthese(core, p, { moyStyle, motsFiche, lignesDeg }) {
+  const { h } = core;
+  const vin = p.profil === 'vin';
+  const cl = Number(p.extra?.volume_cl) || (vin ? 75 : 70);
+  const lieu = vin ? [p.appellation, p.region].filter(Boolean)
+    : [p.region, DRAPEAUX[p.pays]?.nom].filter(Boolean);
+  const cepages = lireCepages(p.cepages);
+  const avecParts = cepages.length > 0 && cepages.every((c) => c.part);
+  const puce = (c) => h('a', { class: 'puce-mot', href: `#/cave?cepage=${encodeURIComponent(c.nom)}`, 'aria-label': `${c.nom}${c.part ? ` ${c.part} %` : ''} : voir les vins de ce cépage` }, c.nom, c.part ? h('span', { class: 'part' }, ` ${c.part} %`) : null);
+  const identite = h('section', { class: 'identite' },
+    h('h2', {}, nomComplet(p)),
+    p.producteur || p.cuvee ? h('span', { class: 'sous-titre' }, [p.producteur, p.cuvee].filter(Boolean).join(' · ')) : null,
+    lieu.length || p.pays ? h('div', { class: 'lieu' }, p.pays ? drapeau(p.pays, 18) : null, lieu.join(' · ')) : null,
+    h('div', { class: 'ruban' },
+      p.styleInfo ? h('span', {}, pastille(p.styleInfo), p.styleInfo.titre) : null,
+      p.degre ? h('span', {}, `${String(p.degre).replace('.', ',')} %`) : null,
+      h('span', {}, `${cl} cl`),
+      h('span', {}, `${p.stock} bouteille${p.stock > 1 ? 's' : ''}`),
+      p.note ? h('span', {}, `★ ${String(p.note).replace('.', ',')}`) : null),
+    avecParts ? h('div', { class: 'cepages-barre', 'aria-label': 'Cépages' }, cepages.map((c, i) => h('a', {
+      href: `#/cave?cepage=${encodeURIComponent(c.nom)}`, style: { flex: `${c.part} 1 0`, opacity: String(1 - i * 0.18) }, 'aria-label': `${c.nom} ${c.part} % : voir les vins de ce cépage`
+    }, `${c.nom} ${c.part} %`)))
+      : cepages.length ? h('div', { class: 'puces-mots lecture cepages-fiche', 'aria-label': 'Cépages' }, cepages.map(puce)) : null);
+
+  const carte = (cle, titre, ...contenu) => h('div', { class: `reponse ${cle}` }, h('small', {}, titre), ...contenu);
+  let reponses;
+  if (vin) {
+    const heures = p.style ? aerationPour(p) : null;
+    const temp = temperaturePour(p);
+    reponses = [
+      carte('quand', 'Quand ?', ...(p.apogee
+        ? [h('strong', { class: `phase-${p.phase}` }, { jeunesse: 'À attendre', apogee: 'À son apogée', declin: 'À boire vite' }[p.phase]), h('span', {}, `Apogée ${p.apogee.debut}–${p.apogee.fin}`), frise(core, p)]
+        : [h('strong', {}, 'À compléter'), h('a', { href: `#/produit/${p.id}/modifier` }, 'Ajouter le millésime')])),
+      carte('comment', 'Comment ?', ...(p.style
+        ? [h('strong', {}, heures ? `Aérer ${String(heures).replace('.', ',')} h` : 'Sans aération'), temp ? h('span', {}, `Service ${temp[0]}–${temp[1]} °C`) : null, h('a', { href: `#/servir/${p.id}` }, 'Préparer')]
+        : [h('strong', {}, 'À compléter'), h('a', { href: `#/produit/${p.id}/modifier` }, 'Ajouter la couleur')])),
+      carte('profil', 'Profil', ...(p.mesure
+        ? [radar(p.mesure, { taille: 96, etiquettes: false, fantome: moyStyle }), h('span', { class: 'pvt' }, `P ${p.mesure.puissance} · T ${p.mesure.tanins} · V ${p.mesure.vivacite}`)]
+        : [h('strong', {}, 'À mesurer'), h('span', {}, 'avec la sonde MyOeno')]),
+        h('a', { href: `#/mesure?produit=${p.id}`, class: 'mesurer' }, 'Mesurer'))
+    ];
+  } else {
+    const ouverte = (p.bouteilles || []).find((b) => b.etat === 'ouverte');
+    const niveau = ouverte ? ouverte.niveau ?? 100 : 100;
+    const derniere = lignesDeg[0]?.degustation;
+    reponses = [
+      carte('reste', 'Reste', h('strong', {}, ouverte ? `${libelleNiveau(niveau)} bouteille` : 'Pleine'), h('span', {}, `≈ ${versesRestants(niveau, cl)} verres de 4 cl`), h('div', { class: 'jauge-reste' }, h('i', { style: { width: `${niveau}%` } }))),
+      carte('gout', 'Goût', h('strong', {}, motsFiche.slice(0, 2).join(', ') || 'À déguster'), motsFiche.length > 2 ? h('span', {}, motsFiche.slice(2, 5).join(', ')) : null),
+      carte('degustations', 'Dégustations', h('strong', {}, p.note ? `★ ${String(p.note).replace('.', ',')}` : 'Aucune'),
+        lignesDeg.length ? h('span', {}, `${lignesDeg.length} note${lignesDeg.length > 1 ? 's' : ''}`) : null,
+        derniere?.le ? h('span', {}, `dernière le ${String(derniere.le).slice(0, 10).split('-').reverse().slice(0, 2).join('/')}`) : null,
+        h('a', { href: `#/mesure?produit=${p.id}`, class: 'mesurer' }, 'Déguster'))
+    ];
+  }
+  const accords = (p.commentaire || '').match(/^Accords\s*:\s*(.+)$/im)?.[1];
+  return [identite, h('div', { class: 'reponses' }, reponses), accords ? h('section', { class: 'accords' }, h('small', {}, 'Accords'), accords) : null];
+}
+
 function section(core, id, titre, resume, ...contenu) {
   const { h } = core;
   const d = h('details', { class: 'section', 'data-section': id, open: ouverts.has(id) },
     h('summary', {}, h('span', { class: 'section-titre' }, titre), resume ? h('span', { class: 'section-resume' }, resume) : null),
     h('div', { class: 'section-corps' }, ...contenu));
-  d.addEventListener('toggle', () => (d.open ? ouverts.add(id) : ouverts.delete(id)));
+  d.addEventListener('toggle', () => { d.open ? ouverts.add(id) : ouverts.delete(id); ecrire('sections_ouvertes', [...ouverts]); });
   return d;
 }
 
@@ -79,7 +167,7 @@ export async function ecranFiche(core, el, { id }) {
 
   // En-tête photo
   const photo = h('div', { class: 'fiche-photo', style: style ? { background: style.fond, color: style.texte } : null },
-    h('span', { class: 'etiquette-generee grande' }, h('span', { class: 'nom-court' }, p.nom), p.millesime ? h('span', { class: 'annee' }, p.millesime) : null),
+    h('span', { class: 'fiche-bouteille' }, silhouette(formeDe(p), { produit: p, bouteille: { numero: '', etat: 'stock' } })),
     h('span', { class: 'fiche-haut' },
       style ? pastille(style) : null,
       h('a', { href: `#/produit/${p.id}/modifier`, class: 'bouton-rond clair', 'aria-label': 'Modifier la fiche' }, core.icone('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>', 19))),
@@ -89,7 +177,7 @@ export async function ecranFiche(core, el, { id }) {
   const stock = await contenuStock(core, p, rangements);
 
   const sections = [
-    section(core, 'stock', 'Stock & rangement', `${p.stock} bouteille${p.stock > 1 ? 's' : ''}`, ...stock),
+    section(core, 'stock', 'Stock & rangement', resumeRangement(p, rangements) || `${p.stock} bouteille${p.stock > 1 ? 's' : ''}`, ...stock),
     section(core, 'profil', p.profil === 'vin' ? 'Profil MyOeno' : 'Dégustations',
       p.mesure ? `${nbMesures} mesure${nbMesures > 1 ? 's' : ''}` : lignesDeg.length ? `${lignesDeg.length} dégustation${lignesDeg.length > 1 ? 's' : ''}` : p.profil === 'vin' ? 'à mesurer' : 'à déguster',
       p.mesure
@@ -146,15 +234,11 @@ export async function ecranFiche(core, el, { id }) {
       h('pre', { class: 'texte-etiquette' }, [p.extra.texte_lu.recto, p.extra.texte_lu.verso && `— Verso —\n${p.extra.texte_lu.verso}`].filter(Boolean).join('\n\n'))) : null
   ];
 
+  photo.dataset.vt = `b-${p.id}`;
   el.append(
     photo,
     h('div', { class: 'fiche-corps' },
-      h('div', { class: 'fiche-titre' },
-        h('span', { class: 'surtitre' }, [style?.titre, p.region, p.appellation].filter(Boolean).join(' · ')),
-        h('h2', {}, nomComplet(p)),
-        p.producteur || p.cuvee ? h('span', { class: 'sous-titre' }, [p.producteur, p.cuvee].filter(Boolean).join(' · ')) : null,
-        p.cepages ? h('div', { class: 'puces-mots lecture cepages-fiche', 'aria-label': 'Cépages' }, lireCepages(p.cepages).map((c) =>
-          h('a', { class: 'puce-mot', href: `#/cave?cepage=${encodeURIComponent(c.nom)}`, 'aria-label': `${c.nom}${c.part !== null ? ` ${c.part} %` : ''} : voir les vins de ce cépage` }, c.nom, c.part !== null ? h('span', { class: 'part' }, ` ${c.part} %`) : null))) : null),
+      ...synthese(core, p, { moyStyle, motsFiche, lignesDeg }),
       sections)
   );
 }

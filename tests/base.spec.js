@@ -267,8 +267,8 @@ test('S14-02 cépages en mots-clés : puces sur la fiche, filtre de la cave, sai
   await page.getByLabel('Cépages').fill('grenache 60%, syrah 40%');
   await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page).toHaveURL(/#\/fiche\//);
-  await expect(page.locator('.cepages-fiche .puce-mot')).toHaveText(['Grenache 60 %', 'Syrah 40 %']);
-  await page.locator('.cepages-fiche .puce-mot').first().click();
+  await expect(page.locator('.cepages-barre a')).toHaveText(['Grenache 60 %', 'Syrah 40 %']);
+  await page.locator('.cepages-barre a').first().click();
   await expect(page).toHaveURL(/#\/cave\?cepage=Grenache/);
   await expect(page.locator('.cepages-cave .puce-mot[aria-pressed="true"]')).toHaveText('Grenache · 1');
   await expect(page.locator('.matrice [role="listitem"]')).toHaveCount(1);
@@ -298,4 +298,66 @@ test('S16-01 étagères des vins : forme selon la région, regroupement par rég
   await expect(page.locator('.bar-groupe')).not.toHaveCount(0);
   await page.goto(`./#/produit/${await id(page, 'vin')}/modifier`);
   await expect(page.locator('.formes button')).toHaveText(['Bordeaux', 'Bourgogne', 'Côtes du Rhône', 'Champagne']);
+});
+
+test('S17-01 fiche : synthèse (identité, cépages, quand, comment, profil, accords), rangement en section', async ({ page }) => {
+  const pid = await page.evaluate(async () => {
+    const { creerStore } = await import('/core/store.js');
+    const { ajouterBouteilles } = await import('/core/inventaire.js');
+    const s = creerStore('cave');
+    const p = await s.put('produits', { profil: 'vin', nom: 'Rabassière', millesime: 2024, style: 'rouge', appellation: 'Grignan-les-Adhémar', region: 'Rhône', pays: 'FR', degre: 14, cepages: 'Grenache 60 %, Syrah 40 %', commentaire: 'Accords : truffe du Tricastin, viandes grillées.' });
+    await ajouterBouteilles(s, p.id, 2, { rangement_id: window.ids.etagere });
+    return p.id;
+  });
+  await page.goto(`./#/fiche/${pid}`);
+  const id = page.locator('.identite');
+  await expect(id.locator('h2')).toHaveText('Rabassière 2024');
+  await expect(id.locator('.ruban')).toContainText('14 %');
+  await expect(id.locator('.ruban')).toContainText('75 cl');
+  await expect(page.locator('.cepages-barre a')).toHaveText(['Grenache 60 %', 'Syrah 40 %']);
+  await expect(page.locator('.reponse.quand strong')).not.toHaveText('À compléter');
+  await expect(page.locator('.reponse.quand .frise i')).toHaveCount(1);
+  await expect(page.locator('.reponse.comment strong')).toContainText(/Aérer|Sans aération/);
+  await expect(page.locator('.reponse.profil')).toContainText('À mesurer');
+  await expect(page.locator('.reponse.profil a.mesurer')).toHaveAttribute('href', `#/mesure?produit=${pid}`);
+  await expect(page.locator('.accords')).toContainText('truffe du Tricastin');
+  await expect(page.locator('[data-section="stock"] .section-resume')).toContainText('n° ');
+  await page.evaluate(() => localStorage.removeItem('cave.sections_ouvertes'));
+  await page.reload();
+  await expect(page.locator('details.section[open]')).toHaveCount(0); // repliées par défaut
+  await expect(page.locator('.fiche-photo')).toHaveAttribute('data-vt', `b-${pid}`);
+});
+
+test('S17-02 vignettes : état d’un coup d’œil, transition vers la fiche', async ({ page }) => {
+  await page.locator('[data-profil-choix="spiritueux"]').click().catch(() => {});
+  const wid = await id(page, 'whisky');
+  await page.evaluate(async () => {
+    const { creerStore } = await import('/core/store.js');
+    const s = creerStore('cave');
+    const b = (await s.list('bouteilles')).find((x) => x.produit_id === window.ids.whisky);
+    await s.put('bouteilles', { ...b, etat: 'ouverte', niveau: 50 });
+  });
+  await page.reload();
+  const tuile = page.locator(`.tuile[data-produit="${wid}"]`);
+  await expect(tuile.locator('.etat-tuile')).toHaveText('Reste ½');
+  await tuile.click();
+  await expect(page).toHaveURL(/#\/fiche\//);
+  await expect(page.locator('.reponse.reste strong')).toHaveText('½ bouteille');
+});
+
+test('S17-03 page d’entrée : premier lancement, choix du monde retenu, retour par les réglages', async ({ page }) => {
+  await page.evaluate(() => localStorage.removeItem('cave.entree_faite'));
+  await page.goto('./');
+  await expect(page).toHaveURL(/#\/entree/);
+  await expect(page.locator('.porte')).toHaveCount(2);
+  await expect(page.locator('#nav')).toBeHidden();
+  await expect(page.locator('.porte-spiritueux .porte-compte')).toContainText('bouteille');
+  await page.locator('.porte-spiritueux').click();
+  await expect(page).toHaveURL(/#\/cave/);
+  await expect(page.locator('html')).toHaveAttribute('data-profil', 'spiritueux');
+  await page.goto('./');
+  await expect(page).not.toHaveURL(/#\/entree/);
+  await page.goto('./#/reglages');
+  await page.getByRole('link', { name: 'Revoir la page d’entrée' }).click();
+  await expect(page.locator('.porte')).toHaveCount(2);
 });

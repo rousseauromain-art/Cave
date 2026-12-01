@@ -16,6 +16,7 @@ async function ecran(core, el) {
   const { h } = core;
   const profil = core.profilCourant();
   const statut = h('p', { class: 'statut-scan', role: 'status' });
+  let carteScan = null; // balayée pendant la lecture d'une étiquette
   const resultat = h('div', { class: 'resultat-scan' });
   const apercu = h('div', { class: 'apercu-scan' });
   const journal = (t) => core.store.journaliser('info', t);
@@ -177,7 +178,7 @@ async function ecran(core, el) {
   }
 
   el.append(
-    h('section', { class: 'carte scan' },
+    carteScan = h('section', { class: 'carte scan' },
       h('h2', {}, profil === 'vin' ? 'Photographier une étiquette' : 'Photographier une bouteille'),
       h('p', { class: 'discret' }, 'Un verre offert ou une bouteille de la cave : l’app la reconnaît si elle y est déjà, sinon prépare sa fiche.'),
       apercu,

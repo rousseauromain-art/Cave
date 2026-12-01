@@ -60,6 +60,8 @@ async function ecranMesure(core, el) {
   function majEtapes() {
     const rang = resultat ? 3 : etat === 4 ? 2 : etat === 1 ? 1 : obtenirScanner().connecte() ? 0 : -1;
     etapes.querySelectorAll('li').forEach((li, i) => { li.classList.toggle('fait', i <= rang); li.toggleAttribute('aria-current', i === rang); });
+    // Pendant la mesure, la carte est balayée comme la sonde lit le verre.
+    zoneResultat.classList.toggle('balayage', rang === 2);
   }
 
   async function dessinerResultat() {

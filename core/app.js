@@ -10,6 +10,7 @@ import { h, icone, vider, ajouter } from './ui/dom.js';
 import { ICONES } from './ui/icones.js';
 import { initialiserSauvegarde } from './sauvegarde.js';
 import { selecteurProfil } from './ui/profils.js';
+import { ecranEntree, entreeFaite } from './entree.js';
 
 const sauvegarde = initialiserSauvegarde();
 const core = {
@@ -20,6 +21,9 @@ const core = {
   titre: (texte) => { document.getElementById('titre').textContent = texte; },
   moduleActif: (id) => { const m = MODULES.find((x) => x.id === id); return !!m && disponible(m) && estActif(m); }
 };
+
+// Page d'entrée (deux mondes) : hors barre de navigation, plein écran.
+const ecranEntreeDef = { route: '/entree', titre: 'Cave', place: 'aucune', pleinEcran: true, rendu: (c, el) => ecranEntree(c, el, changerProfil) };
 
 const ecranReglages = {
   route: '/reglages', titre: 'Réglages', icone: ICONES.reglages, place: 'entete', ordre: 99,
@@ -39,7 +43,7 @@ function modulesActifs() {
 }
 
 function ecrans() {
-  return [...modulesActifs().flatMap((m) => m.ecrans || []), ecranReglages]
+  return [...modulesActifs().flatMap((m) => m.ecrans || []), ecranReglages, ecranEntreeDef]
     .sort((a, b) => (a.ordre ?? 50) - (b.ordre ?? 50));
 }
 
@@ -80,6 +84,17 @@ function trouver(chemin) {
 
 let rendus = 0;
 let derniereRoute = null;
+// Transition « la vignette devient la fiche » : l'élément touché et son pendant sur l'écran suivant
+// partagent un view-transition-name (data-vt identique). Sans support du navigateur, rien ne change.
+let vtEnCours = null;
+document.addEventListener('click', (e) => {
+  const el = e.target.closest?.('[data-vt]');
+  if (!el) return;
+  document.querySelectorAll('[data-vt]').forEach((x) => { x.style.viewTransitionName = ''; });
+  el.style.viewTransitionName = 'bouteille';
+  vtEnCours = el.dataset.vt;
+}, true);
+const transitionsPossibles = () => !!document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 async function rendre() {
   const trouve = trouver(routeCourante());
   if (!trouve) {
@@ -104,11 +119,19 @@ async function rendre() {
   // Même écran redessiné (après une action) : on garde la position de défilement.
   const memeEcran = derniereRoute === routeCourante();
   const y = scrollY;
-  vider(vue).append(neuf);
-  vue.dataset.route = ecran.route;
-  derniereRoute = routeCourante();
-  vue.focus({ preventScroll: true });
-  scrollTo(0, memeEcran ? y : 0);
+  const echanger = () => {
+    vider(vue).append(neuf);
+    vue.dataset.route = ecran.route;
+    document.body.classList.toggle('plein-ecran', !!ecran.pleinEcran);
+    derniereRoute = routeCourante();
+    if (cible) cible.style.viewTransitionName = 'bouteille';
+    vue.focus({ preventScroll: true });
+    scrollTo(0, memeEcran ? y : 0);
+  };
+  // Transition seulement quand l'écran suivant contient le pendant de l'élément touché (vignette ↔ fiche).
+  const cible = vtEnCours ? neuf.querySelector(`[data-vt="${CSS.escape(vtEnCours)}"]`) : null;
+  if (!memeEcran && cible && transitionsPossibles()) document.startViewTransition(echanger);
+  else echanger();
 }
 
 function rendreReglages(el) {
@@ -123,7 +146,8 @@ function rendreReglages(el) {
         Object.entries(PROFILS).map(([id, p]) => h('button', {
           type: 'button', role: 'radio', 'aria-checked': String(id === profil), class: 'segment',
           onclick: () => changerProfil(id)
-        }, p.titre)))),
+        }, p.titre))),
+      h('a', { href: '#/entree', class: 'bouton' }, 'Revoir la page d’entrée')),
     h('section', { class: 'carte' },
       h('h2', {}, 'Modules'),
       h('ul', { class: 'liste-modules' },
@@ -153,8 +177,17 @@ appliquer();
 // Retour d'un lien de connexion : laisser Supabase lire le jeton avant que le routeur ne réécrive l'URL.
 const retourLien = /access_token=|error_description=/.test(location.hash);
 if (retourLien) await sauvegarde.demarrer();
+// Premier lancement sans écran demandé : page d'entrée.
+if (!retourLien && !entreeFaite() && (!location.hash || location.hash === '#/' || location.hash === '#')) history.replaceState(null, '', '#/entree');
 demarrer();
 sur('route', rendre);
+// Appui long sur le titre : retour à la page d'entrée.
+{
+  let minuterie = null;
+  const titre = document.getElementById('titre');
+  titre.addEventListener('pointerdown', () => { minuterie = setTimeout(() => aller('/entree'), 650); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) titre.addEventListener(ev, () => clearTimeout(minuterie));
+}
 // Données arrivées d'ailleurs (synchro, import) : l'écran courant se redessine.
 sur('donnees', (d) => { if (d.distant || d.import) rendre(); });
 sur('flags', rendre);
