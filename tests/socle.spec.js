@@ -10,7 +10,7 @@ const racine = path.join(__dirname, '..');
 
 test.beforeEach(async ({ page }) => {
   await page.goto('./');
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(() => (localStorage.clear(), localStorage.setItem('cave.entree_faite', 'true'), localStorage.setItem('cave.sections_ouvertes', '["stock","profil","apogee"]')));
   await page.goto('./');
 });
 
