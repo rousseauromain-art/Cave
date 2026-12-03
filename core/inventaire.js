@@ -1,6 +1,6 @@
 // Règles métier de l'inventaire, partagées par les modules Cave, Rangements, Ce soir, Dégustations.
 import { STYLES, stylePerso } from '../data/styles.js';
-import { chargerTable, estimer, phase, PHASES } from './apogee.js';
+import { chargerTable, estimer, phase, PHASES, familleRegion } from './apogee.js';
 import { grilleDe } from './rangements.js';
 
 export const EN_CAVE = ['stock', 'ouverte'];
@@ -43,10 +43,11 @@ export async function inventaire(store, profil) {
       // Apogée : années saisies, sinon estimation par la table (vin uniquement).
       const est = p.profil === 'vin' && !p.apogee_debut ? estimer(p, table) : null;
       const debut = p.apogee_debut || est?.debut || null, fin = p.apogee_fin || est?.fin || null;
+      const apogee = debut ? { debut, fin, estimee: !!est, precision: est?.precision || 'saisie', source: est?.source || p.extra?.apogee_source || null } : null;
       return {
-        ...p, bouteilles: bt, stock: bt.length, mesure: mesure.get(p.id) || null, styleInfo: styleDe(p),
-        apogee: debut ? { debut, fin, estimee: !!est, precision: est?.precision || 'saisie', source: est?.source || p.extra?.apogee_source || null } : null,
-        phase: p.profil === 'vin' ? phase(debut, fin) : null
+        ...p, bouteilles: bt, stock: bt.length, mesure: mesure.get(p.id) || null, styleInfo: styleDe(p), apogee,
+        phase: p.profil === 'vin' ? phase(debut, fin) : null,
+        famille: p.profil === 'vin' ? familleRegion({ ...p, apogee }, table) : null
       };
     })
     .sort((a, b) => (b.stock > 0) - (a.stock > 0) || a.nom.localeCompare(b.nom, 'fr'));

@@ -117,18 +117,72 @@ export function silhouette(forme, { produit = null, bouteille = null, trouve = f
   return svg;
 }
 
-// groupes : [{ titre, entete (élément facultatif, ex. drapeau), resume, places: [{ bouteille, produit, trouve }] }]
-export function dessinerBar(groupes, { surChoix = () => {}, parPlanche = 6 } = {}) {
+// Teinte du cul de bouteille : verre sombre (rouges, effervescents), verre clair (blancs, rosés), robe pour les spiritueux.
+const VERRE_SOMBRE = ['rouge', 'mute', 'champagne', 'champRose', 'prosecco'];
+function cul(pl, { choisi }) {
+  const { bouteille: b, produit: p } = pl;
+  const bouton = document.createElement('button');
+  bouton.type = 'button';
+  bouton.className = `bar-cul${pl.trouve ? ' trouve' : ''}${b.numero === choisi ? ' choisie' : ''}`;
+  bouton.dataset.numero = b.numero;
+  bouton.setAttribute('aria-label', `Bouteille ${b.numero}, ${[p?.nom || 'inconnue', p?.millesime].filter(Boolean).join(' ')}`);
+  const disque = document.createElement('span');
+  disque.className = `bar-disque ${p?.profil === 'vin' ? (VERRE_SOMBRE.includes(p?.style) ? 'verre-sombre' : 'verre-clair') : 'verre-robe'}`;
+  if (p?.profil !== 'vin') disque.style.setProperty('--robe', ROBES[p?.style] || p?.styleInfo?.pastille || '#D9A441');
+  disque.textContent = b.numero ?? '';
+  bouton.append(disque, traitPhase(p));
+  return bouton;
+}
+
+// Trait sous la bouteille : phase d'apogée (vins).
+function traitPhase(p) {
+  const t = document.createElement('i');
+  t.className = `trait-phase${p?.phase ? ` phase-${p.phase}` : ''}`;
+  t.setAttribute('aria-hidden', 'true');
+  return t;
+}
+
+// groupes : [{ cle, titre, entete (élément facultatif, ex. drapeau), resume, sous, places: [{ bouteille, produit, trouve }] }]
+// ouvert(g) : rangée dépliée (bouteilles debout) ou repliée (culs de bouteille, comme dans un casier).
+export function dessinerBar(groupes, { surChoix = () => {}, surDeplier = null, ouvert = () => true, choisi = null, parPlanche = 6 } = {}) {
   const racine = div('bar');
   for (const g of groupes) {
+    const deplie = ouvert(g);
     const titre = document.createElement('strong');
     titre.textContent = g.titre;
     const resume = document.createElement('span');
     resume.className = 'discret';
     resume.textContent = g.resume || '';
-    const bloc = div('bar-groupe', div('bar-entete', g.entete || null, titre, resume));
+    let entete;
+    if (surDeplier) {
+      entete = document.createElement('button');
+      entete.type = 'button';
+      entete.className = 'bar-entete';
+      entete.setAttribute('aria-expanded', String(deplie));
+      const chevron = document.createElement('span');
+      chevron.className = 'bar-chevron';
+      chevron.setAttribute('aria-hidden', 'true');
+      chevron.textContent = '›';
+      entete.append(...[g.entete, titre, resume, chevron].filter(Boolean));
+      entete.addEventListener('click', () => surDeplier(g));
+    } else entete = div('bar-entete', g.entete || null, titre, resume);
+    const sous = g.sous ? div(`bar-sous${g.inconnue ? ' inconnue' : ''}`, g.sous) : null;
+    const bloc = div(`bar-groupe${deplie ? '' : ' replie'}`, entete, sous);
     bloc.setAttribute('role', 'group');
     bloc.setAttribute('aria-label', g.titre);
+    bloc.dataset.groupe = g.cle ?? g.titre;
+    if (!deplie) {
+      const casier = div('bar-culs');
+      casier.style.setProperty('--par-planche', parPlanche);
+      for (const pl of g.places) {
+        const c = cul(pl, { choisi });
+        c.addEventListener('click', () => surChoix(pl, g));
+        casier.append(c);
+      }
+      bloc.append(casier);
+      racine.append(bloc);
+      continue;
+    }
     for (let i = 0; i < g.places.length; i += parPlanche) {
       const planche = div('bar-planche-rang');
       planche.style.setProperty('--par-planche', parPlanche);
@@ -138,17 +192,23 @@ export function dessinerBar(groupes, { surChoix = () => {}, parPlanche = 6 } = {
         const niveau = b.etat === 'ouverte' ? libelleNiveau(b.niveau ?? 100) : 'Pleine';
         const bouton = document.createElement('button');
         bouton.type = 'button';
-        bouton.className = `bar-place${pl.trouve ? ' trouve' : ''}`;
+        bouton.className = `bar-place${pl.trouve ? ' trouve' : ''}${b.numero === choisi ? ' choisie' : ''}`;
         bouton.dataset.numero = b.numero;
         bouton.setAttribute('aria-label', `Bouteille ${b.numero}, ${p?.nom || 'inconnue'}, ${b.etat === 'ouverte' ? `reste ${niveau}` : 'pleine'}`);
-        const nom = document.createElement('span');
-        nom.className = 'bar-nom';
-        nom.textContent = [p?.nom || 'Inconnue', p?.millesime].filter(Boolean).join(' ');
-        const niv = document.createElement('span');
-        niv.className = 'bar-niveau';
-        niv.textContent = niveau === 'Plein' ? 'Pleine' : niveau;
-        bouton.append(div('bar-bouteille', silhouette(formeDe(p), { produit: p, bouteille: b, trouve: pl.trouve })), div('bar-bois'), nom, niv);
-        bouton.addEventListener('click', () => surChoix(pl));
+        const dessin = div('bar-bouteille', silhouette(formeDe(p), { produit: p, bouteille: b, trouve: pl.trouve }));
+        // Vins : le n° est sur l'étiquette, le nom dans le panneau du haut ; trait de phase dessous.
+        // Spiritueux : nom et niveau sous la bouteille.
+        if (p?.profil === 'vin') bouton.append(dessin, div('bar-bois'), traitPhase(p));
+        else {
+          const nom = document.createElement('span');
+          nom.className = 'bar-nom';
+          nom.textContent = [p?.nom || 'Inconnue', p?.millesime].filter(Boolean).join(' ');
+          const niv = document.createElement('span');
+          niv.className = 'bar-niveau';
+          niv.textContent = niveau === 'Plein' ? 'Pleine' : niveau;
+          bouton.append(dessin, div('bar-bois'), nom, niv);
+        }
+        bouton.addEventListener('click', () => surChoix(pl, g));
         planche.append(bouton);
       }
       for (let k = lot.length; k < parPlanche; k++) planche.append(div('bar-place vide', div('bar-bouteille'), div('bar-bois')));

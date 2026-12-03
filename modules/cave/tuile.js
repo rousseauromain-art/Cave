@@ -1,6 +1,7 @@
 // Vignette d'un produit dans la matrice : photo ou étiquette générée, compteur, pastille, drapeau, note, jauge.
 import { drapeau, pastille, note, jauge } from '../../core/ui/badges.js';
 import { infoCourte, libelleNiveau } from '../../core/inventaire.js';
+import { CONSEILS_PHASE } from '../../core/apogee.js';
 import { urlPhoto } from '../../core/photos.js';
 
 export function tuile(core, p) {
@@ -26,7 +27,7 @@ export function tuile(core, p) {
   const ouverte = p.bouteilles.find((b) => b.etat === 'ouverte');
   // Ce qu'on doit savoir d'un coup d'œil : phase d'apogée (vin) ou niveau restant (spiritueux).
   const etat = p.profil === 'vin'
-    ? p.phase && { jeunesse: 'À attendre', apogee: 'À son apogée', declin: 'À boire vite' }[p.phase]
+    ? p.phase && CONSEILS_PHASE[p.phase]
     : ouverte ? `Reste ${libelleNiveau(ouverte.niveau ?? 100)}` : null;
   if (etat) visuel.append(h('span', { class: `etat-tuile${p.phase ? ` ${p.phase}` : ''}` }, etat));
   visuel.dataset.vt = `b-${p.id}`;

@@ -1,5 +1,6 @@
 // Point d'entrée : assemble modules, navigation, thème et écran Réglages.
 import { remplacer } from './ui/dom.js';
+import { transitionsPossibles } from './ui/transition.js';
 import { MODULES } from './registry.js';
 import { VERSION } from './version.js';
 import { sur, emettre } from './evenements.js';
@@ -94,7 +95,6 @@ document.addEventListener('click', (e) => {
   el.style.viewTransitionName = 'bouteille';
   vtEnCours = el.dataset.vt;
 }, true);
-const transitionsPossibles = () => !!document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 async function rendre() {
   const trouve = trouver(routeCourante());
   if (!trouve) {

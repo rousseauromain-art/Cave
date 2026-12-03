@@ -126,7 +126,7 @@ test('S9-01 bar en lecture seule : étagères par pays, 6 par planche, nom et ni
     const { creerStore } = await import('/core/store.js');
     const { ajouterBouteilles } = await import('/core/inventaire.js');
     const s = creerStore('cave');
-    const bt = (await s.list('bouteilles')).filter((b) => b.produit_id === window.ids.whisky);
+    const bt = (await s.list('bouteilles')).filter((b) => b.produit_id === window.ids.whisky).sort((a, b) => a.numero - b.numero);
     await s.put('bouteilles', { ...bt[0], rangement_id: window.ids.bar, emplacement: 'R2-E1', etat: 'ouverte', niveau: 25 });
     await s.put('bouteilles', { ...bt[1], rangement_id: window.ids.bar });
     const j = await s.put('produits', { profil: 'spiritueux', nom: 'Nikka Test', style: 'blend', pays: 'JP', extra: { forme: 'ronde' } });
@@ -140,11 +140,17 @@ test('S9-01 bar en lecture seule : étagères par pays, 6 par planche, nom et ni
   await page.getByText('Bar test').click();
   // Pays : le plus fourni d'abord ; 7 bouteilles bretonnes = 2 planches de 6
   await expect(page.locator('.bar-entete strong')).toHaveText(['Bretagne', 'Écosse', 'Japon']);
+  // S18 : rangées repliées en culs de bouteille, dépliées par leur titre
+  await expect(page.locator('.bar-groupe.replie')).toHaveCount(3);
+  await expect(page.locator('.bar-cul')).toHaveCount(10);
+  await page.getByRole('button', { name: /^Bretagne/ }).click();
+  await page.getByRole('button', { name: /^Écosse/ }).click();
+  await page.getByRole('button', { name: /^Japon/ }).click();
   await expect(page.locator('.bar-groupe').first().locator('.bar-planche-rang')).toHaveCount(2);
   await expect(page.locator('.bar-planche-rang').first().locator('.bar-place')).toHaveCount(6);
   await expect(page.getByRole('button', { name: /Whisky Test, reste ¼/ })).toBeVisible();
   await expect(page.locator('.bar-groupe').nth(1).locator('.bar-nom')).toHaveText(['Whisky Test', 'Whisky Test']);
-  await expect(page.locator('.bar-groupe').nth(1).locator('.bar-niveau')).toHaveText(['¼', 'Pleine']);
+  await expect(page.locator('.bar-groupe').nth(1).locator('.bar-niveau')).toHaveText(['¼', 'Pleine']); // triées par n° (S18)
   // La forme choisie dans la fiche est dessinée
   const formeNikka = await page.evaluate(async () => (await import('/core/ui/etagere.js')).FORMES.ronde.contour);
   await expect(page.locator(`.bar-groupe:nth-child(3) path[d="${formeNikka}"]`).first()).toBeAttached();
@@ -290,7 +296,7 @@ test('S16-01 étagères des vins : forme selon la région, regroupement par rég
   });
   expect(formes).toEqual(['bordelaise', 'bourguignonne', 'rhodanienne', 'champenoise', 'champenoise', 'bordelaise', 'champenoise', 'bordelaise']);
   await page.goto(`./#/rangement/${await id(page, 'etagere')}`);
-  await expect(page.locator('.bar .bar-place:not(.vide)')).not.toHaveCount(0);
+  await expect(page.locator('.bar .bar-cul')).not.toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Région', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Couleur', exact: true }).click();
   await expect(page.locator('.bar-entete strong').first()).not.toBeEmpty();
@@ -360,4 +366,67 @@ test('S17-03 page d’entrée : premier lancement, choix du monde retenu, retour
   await page.goto('./#/reglages');
   await page.getByRole('link', { name: 'Revoir la page d’entrée' }).click();
   await expect(page.locator('.porte')).toHaveCount(2);
+});
+
+test('S18-01 rangement : régions regroupées, culs de bouteille, bouteille choisie en haut, rangée dépliée', async ({ page }) => {
+  const ids = await page.evaluate(async () => {
+    const { creerStore } = await import('/core/store.js');
+    const { ajouterBouteilles } = await import('/core/inventaire.js');
+    const s = creerStore('cave');
+    const r = await s.put('rangements', { nom: 'Placard entrée', type: 'placard', profil: 'vin' });
+    const a = await s.put('produits', { profil: 'vin', nom: 'Rabassière', style: 'rouge', millesime: 2024, appellation: 'Grignan-les-Adhémar', pays: 'FR' });
+    const b = await s.put('produits', { profil: 'vin', nom: 'Côtes du Rhône Guigal', style: 'rouge', millesime: 2021, appellation: 'Côtes du Rhône', pays: 'FR' });
+    const c = await s.put('produits', { profil: 'vin', nom: 'Le Dahu', style: 'blanc', millesime: 2023, region: 'Haut de Brems', pays: 'FR' });
+    const [x] = await ajouterBouteilles(s, a.id, 1, { rangement_id: r.id });
+    await ajouterBouteilles(s, b.id, 2, { rangement_id: r.id });
+    await ajouterBouteilles(s, c.id, 3, { rangement_id: r.id });
+    return { r: r.id, numero: x.numero };
+  });
+  await page.goto(`./#/rangement/${ids.r}`);
+  // Rhône réunit Grignan-les-Adhémar et Côtes du Rhône ; la région inconnue est signalée
+  await expect(page.locator('.bar-entete strong')).toHaveText(['Rhône', 'Haut de Brems']);
+  await expect(page.locator('.bar-sous').first()).toContainText('Côtes du Rhône');
+  await expect(page.locator('.bar-sous.inconnue')).toContainText('Région non reconnue');
+  // Tout replié : culs de bouteille avec trait de phase ; panneau du haut = composition
+  await expect(page.locator('.bar-cul')).toHaveCount(6);
+  await expect(page.locator('.bar-place:not(.vide)')).toHaveCount(0);
+  await expect(page.locator('.panneau-choix')).toContainText('6 bouteilles');
+  await expect(page.locator('.panneau-choix .composition')).toBeVisible();
+  // Choisir un cul : la rangée se déplie, la bouteille monte dans le panneau (avant les étagères)
+  await page.getByRole('button', { name: new RegExp(`^Bouteille ${ids.numero}, Rabassière 2024`) }).click();
+  await expect(page.locator('.bar-groupe').first()).not.toHaveClass(/replie/);
+  await expect(page.locator('.bar-place.choisie')).toHaveCount(1);
+  await expect(page.locator('.bouteille-choisie')).toContainText(`N° ${ids.numero} · Rhône`);
+  await expect(page.locator('.bouteille-choisie')).toContainText('Rabassière 2024');
+  await expect(page.locator('.bouteille-choisie .etat-choix')).toContainText('1 ici');
+  const ordre = await page.evaluate(() => { const p = document.querySelector('.panneau-choix'), b = document.querySelector('.bar'); return !!(p.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); });
+  expect(ordre).toBe(true);
+  await expect(page.locator('.panneau-choix')).toHaveCSS('position', 'sticky');
+  // Fermer : la rangée reste dépliée ; le titre la replie
+  await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+  await expect(page.locator('.panneau-choix')).toContainText('6 bouteilles');
+  await page.locator('button.bar-entete', { hasText: 'Rhône' }).click();
+  await expect(page.locator('.bar-groupe.replie')).toHaveCount(2);
+  // Arriver avec une bouteille (Localiser, Ce soir) : sa rangée est dépliée, elle est choisie
+  await page.goto(`./#/rangements`);
+  await page.goto(`./#/rangement/${ids.r}?b=${ids.numero}`);
+  await expect(page.locator('.bar-place.choisie')).toHaveCount(1);
+  await expect(page.locator('.bar-groupe.replie')).toHaveCount(1);
+  // Ouvrir la fiche
+  await page.getByRole('link', { name: 'Ouvrir la fiche' }).click();
+  await expect(page).toHaveURL(/#\/fiche\//);
+});
+
+test('S18-02 famille de région lue dans la table d’apogée', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const { familleRegion, chargerTable } = await import('/core/apogee.js');
+    const t = await chargerTable();
+    return [
+      familleRegion({ apogee: { source: "Table d'apogée Caveasy : France > Rhône > Grignan-les-Adhémar" } }, t)?.nom,
+      familleRegion({ apogee: { source: 'Médiane des appellations France > Bourgogne (40)' } }, t)?.nom,
+      familleRegion({ appellation: 'Pauillac' }, t)?.nom, familleRegion({ region: 'Rhône' }, t)?.nom,
+      familleRegion({ region: 'Haut de Brems' }, t)
+    ];
+  });
+  expect(r).toEqual(['Rhône', 'Bourgogne', 'Bordeaux', 'Rhône', null]);
 });

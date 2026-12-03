@@ -2,6 +2,15 @@
 :root {
   --c-halo: #F5C518;
   --c-bois: #A9744A;
+  --c-planche: #D9C4B2;
+  --c-casier: #E9DED7;
+  --c-verre-sombre: #2E4A38;
+  --c-verre-sombre-cul: #1E3427;
+  --c-verre-sombre-piqure: #3E5A47;
+  --c-verre-clair: #DCD3AE;
+  --c-verre-clair-cul: #C9BF94;
+  --c-verre-clair-piqure: #F3EDD2;
+  --entete-h: 68px;
   --c-apogee: #2F6F4E;
   --c-apogee-fond: #E5F1EA;
   --c-jeunesse: #2D5B8C;
