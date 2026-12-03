@@ -58,6 +58,21 @@ export function estimer(produit, t) {
   return { debut: produit.millesime + g[0], fin: produit.millesime + g[1], source: 'Fenêtre générique de la couleur (sans appellation reconnue)', precision: 'generique' };
 }
 
+// Famille de région (« Rhône », « Bourgogne »…) pour regrouper les étagères : lue dans la source de l'apogée
+// (« … : France > Rhône > Grignan-les-Adhémar »), sinon cherchée dans la table d'après l'appellation ou la région.
+// Renvoie { pays, nom } ou null si la région n'est pas reconnue.
+export function familleRegion(produit, t) {
+  const depuis = (cle) => { const [pays, nom] = cle.split('>').map((x) => x.trim()); return nom ? { pays, nom } : null; };
+  const lu = /(?:Caveasy : |appellations )([^(]+)/.exec(produit.apogee?.source || '');
+  if (lu) { const f = depuis(lu[1]); if (f) return f; }
+  const cles = Object.keys(t || {});
+  for (const x of [produit.appellation, produit.region].map(cleApp).filter(Boolean)) {
+    const k = cles.find((c) => cleApp(c.split('>')[1] || '') === x) || cles.find((c) => cleApp(c.split('>').at(-1)) === x);
+    if (k) return depuis(k);
+  }
+  return null;
+}
+
 // Informations utiles aux calculs, pour les afficher dans la fiche : [{ libelle, valeur, ok, requis }].
 export function prerequis(p, quoi) {
   if (quoi === 'apogee') {
@@ -85,6 +100,8 @@ export function phase(debut, fin, annee = new Date().getFullYear()) {
 }
 
 export const PHASES = { jeunesse: 'Jeunesse', apogee: 'Apogée', declin: 'Déclin' };
+// Ce que la phase veut dire à la cave (vignettes, rangement).
+export const CONSEILS_PHASE = { jeunesse: 'À attendre', apogee: 'À son apogée', declin: 'À boire vite' };
 
 // Aération : H = min(Hmax, max(1, B_couleur × f_phase × (0,6 + T/100) × p)), arrondie à l'heure ; 0 pour les effervescents.
 const BASE = { rouge: 6, mute: 2, blanc: 2, jaune: 2, rose: 1, liquoreux: 1, champagne: 0, champRose: 0, prosecco: 0 };

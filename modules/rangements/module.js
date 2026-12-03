@@ -1,12 +1,14 @@
 // Rangements : placards, étagères, casiers. Vue en grille (culs de bouteille) avec recherche et halo jaune.
 import { remplacer } from '../../core/ui/dom.js';
 import { ICONES } from '../../core/ui/icones.js';
-import { inventaire, aGrille, emplacementsGrille, emplacementsLibres, EN_CAVE, libelleNiveau, versesRestants } from '../../core/inventaire.js';
+import { inventaire, aGrille, emplacementsGrille, emplacementsLibres, EN_CAVE, libelleNiveau, versesRestants, nomComplet } from '../../core/inventaire.js';
+import { CONSEILS_PHASE } from '../../core/apogee.js';
+import { transition, nommerVT } from '../../core/ui/transition.js';
 import { STYLES } from '../../data/styles.js';
 import { emplacement, drapeau, pastille } from '../../core/ui/badges.js';
 import { DRAPEAUX } from '../../data/drapeaux.js';
 import { TYPES, COLLECTIONS, typesPour, collectionDe, visibleDans, libelleEmplacement, vueDe } from '../../core/rangements.js';
-import { dessinerBar } from '../../core/ui/etagere.js';
+import { dessinerBar, silhouette, formeDe } from '../../core/ui/etagere.js';
 const STYLE_INCONNU = { titre: 'Non précisé', fond: 'var(--c-bord-fort)', texte: 'var(--c-texte)' };
 
 async function contenu(store) {
@@ -80,7 +82,13 @@ async function ecranListe(core, el) {
 // Regroupements des étagères : spiritueux par pays, catégorie ou niveau ; vins par région, couleur ou apogée.
 const parNombre = (a, b) => b.places.length - a.places.length;
 const REGROUPEMENTS_VIN = {
-  region: { titre: 'Région', cle: (b, p) => (p?.region ? [sansAccents(p.region), p.region, p.pays ? drapeau(p.pays, 22) : null] : p?.pays ? [p.pays, DRAPEAUX[p.pays]?.nom || p.pays, drapeau(p.pays, 22)] : ['?', 'Région inconnue', null]), ordre: parNombre },
+  // Famille de région (Rhône réunit Côtes du Rhône et Grignan-les-Adhémar) ; une région saisie mais inconnue est signalée.
+  region: {
+    titre: 'Région', ordre: parNombre,
+    cle: (b, p) => (p?.famille ? [`f:${sansAccents(p.famille.nom)}`, p.famille.nom, p.pays ? drapeau(p.pays, 22) : null]
+      : p?.region || p?.appellation ? [sansAccents(p.region || p.appellation), p.region || p.appellation, p.pays ? drapeau(p.pays, 22) : null, true]
+        : p?.pays ? [p.pays, DRAPEAUX[p.pays]?.nom || p.pays, drapeau(p.pays, 22)] : ['?', 'Région inconnue', null])
+  },
   couleur: { titre: 'Couleur', cle: (b, p) => (p?.style ? [p.style, p.styleInfo?.titre || p.style, pastille(p.styleInfo)] : ['?', 'Couleur non précisée', null]), ordre: parNombre },
   apogee: { titre: 'Apogée', cle: (b, p) => (p?.phase ? [{ declin: 'a', apogee: 'b', jeunesse: 'c' }[p.phase], { declin: 'À boire vite (déclin)', apogee: 'À leur apogée', jeunesse: 'À attendre (jeunesse)' }[p.phase], null] : ['?', 'Apogée inconnue', null]), ordre: () => 0 }
 };
@@ -92,6 +100,7 @@ const REGROUPEMENTS = {
 };
 const triBar = { spiritueux: 'pays', vin: 'region' };
 const vuesChoisies = new Map();
+const depliesParRangement = new Map(); // rangées dépliées, par rangement (pour la session)
 
 const normaliser = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -114,12 +123,27 @@ async function ecranDetail(core, el, { id }) {
   const correspond = (b) => (choisi ? b.numero === choisi : recherche && normaliser(nomDe(b)).includes(normaliser(recherche)));
 
   const zone = h('div');
-  const carteChoix = h('div', { class: 'choix-bouteille' });
+  const panneau = h('div', { class: 'panneau-choix' });
+  if (!depliesParRangement.has(r.id)) depliesParRangement.set(r.id, new Set());
+  const deplies = depliesParRangement.get(r.id);
+  let groupesAffiches = [];
+  const groupeDe = (b) => groupesAffiches.find((g) => g.places.some((pl) => pl.bouteille === b));
+  // Une rangée est dépliée à la main, ou parce qu'on y regarde une bouteille (choisie ou trouvée).
+  const ouvert = (g) => deplies.has(g.cle) || g.places.some((pl) => pl.bouteille.numero === choisi) || (!!recherche && g.places.some((pl) => pl.trouve));
+  const sel = (g, n) => zone.querySelector(`[data-groupe="${CSS.escape(g.cle)}"]${n === undefined ? '' : ` [data-numero="${n}"]`}`);
+  // Noms de transition : les bouteilles de la rangée gardent leur place (cul → bouteille debout), la choisie monte au panneau.
+  const nommerRangee = (g, sauf) => (etape) => {
+    sel(g)?.querySelectorAll('[data-numero]').forEach((e) => { if (Number(e.dataset.numero) !== sauf) nommerVT(e, `n${e.dataset.numero}`); });
+    if (sauf === undefined) return;
+    if (etape === 'avant') nommerVT(sel(g, sauf), 'choisie');
+    else nommerVT(panneau.querySelector('.dessin'), 'choisie');
+  };
 
   function dessiner() {
     const trouves = ici.filter(correspond);
-    const bascule = vueParDefaut === 'casier' ? null : h('div', { class: 'tri-bar', role: 'group', 'aria-label': 'Affichage' }, h('span', { class: 'discret' }, 'Affichage'),
-      [['bar', 'Étagères'], ['liste', 'Liste']].map(([k, t]) => h('button', { type: 'button', class: 'puce-mot', 'aria-pressed': String(vue() === k), onclick: () => { vuesChoisies.set(r.id, k); dessiner(); } }, t)));
+    const bascule = vueParDefaut === 'casier' ? null : h('div', { class: 'segments', role: 'group', 'aria-label': 'Affichage' },
+      [['bar', 'Étagères'], ['liste', 'Liste']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(vue() === k), onclick: () => { vuesChoisies.set(r.id, k); dessiner(); } }, t)));
+    groupesAffiches = [];
     if (vue() === 'bar') {
       const groupes = new Map();
       // Les étagères dessinent le profil affiché ; l'autre profil d'un rangement mixte reste dans la liste.
@@ -130,17 +154,31 @@ async function ecranDetail(core, el, { id }) {
       const autres = ici.length - dessinees.length;
       for (const b of dessinees) {
         const p = produits.get(b.produit_id);
-        const [cle, titre, entete] = regroupements[tri].cle(b, p);
-        if (!groupes.has(cle)) groupes.set(cle, { titre, entete, places: [] });
+        const [cle, titre, entete, inconnue] = regroupements[tri].cle(b, p);
+        if (!groupes.has(cle)) groupes.set(cle, { cle, titre, entete, inconnue: !!inconnue, places: [] });
         groupes.get(cle).places.push({ bouteille: b, produit: p, trouve: !!correspond(b) });
       }
-      const liste = [...groupes.entries()].sort(([ka, a], [kb, b]) => (ka === '?') - (kb === '?') || regroupements[tri].ordre(a, b) || (tri === 'apogee' ? ka.localeCompare(kb) : a.titre.localeCompare(b.titre)))
-        .map(([, g]) => ({ ...g, resume: `${g.places.length} bouteille${g.places.length > 1 ? 's' : ''}`, places: g.places.sort((x, y) => (x.produit?.nom || '').localeCompare(y.produit?.nom || '')) }));
-      remplacer(zone, bascule,
-        h('div', { class: 'tri-bar', role: 'group', 'aria-label': 'Ranger par' }, h('span', { class: 'discret' }, 'Ranger par'),
-          Object.entries(regroupements).map(([k, t]) => h('button', { type: 'button', class: 'puce-mot', 'aria-pressed': String(k === tri), onclick: () => { triBar[profilVue] = k; dessiner(); } }, t.titre))),
-        autres ? h('p', { class: 'discret' }, `+ ${autres} bouteille${autres > 1 ? 's' : ''} de ${profilVue === 'vin' ? 'spiritueux' : 'vin'} ici (voir la liste ou passez en ${profilVue === 'vin' ? 'Spiritueux' : 'Vins'}).`) : null,
-        h('div', { class: 'carte bar-carte' }, liste.length ? dessinerBar(liste, { surChoix: (pl) => { choisi = pl.bouteille.numero; recherche = ''; champ.value = ''; dessiner(); } }) : h('p', { class: 'discret' }, 'Aucune bouteille ici : rangez-en depuis leur fiche ou ci-dessous.')));
+      groupesAffiches = [...groupes.entries()].sort(([ka, a], [kb, b]) => (ka === '?') - (kb === '?') || a.inconnue - b.inconnue || regroupements[tri].ordre(a, b) || (tri === 'apogee' ? ka.localeCompare(kb) : a.titre.localeCompare(b.titre)))
+        .map(([, g]) => {
+          const saisies = [...new Set(g.places.map((pl) => pl.produit?.appellation || pl.produit?.region).filter((x) => x && x !== g.titre))];
+          const sous = tri === 'region' && profilVue === 'vin' ? (g.inconnue ? 'Région non reconnue · à corriger dans la fiche' : saisies.join(' · ')) : '';
+          return { ...g, sous, resume: `${g.places.length} bouteille${g.places.length > 1 ? 's' : ''}`, places: g.places.sort((x, y) => (x.produit?.nom || '').localeCompare(y.produit?.nom || '') || (x.bouteille.numero ?? 0) - (y.bouteille.numero ?? 0)) };
+        });
+      const commandes = h('div', { class: 'commandes-rangement' }, bascule,
+        h('div', { class: 'segments', role: 'group', 'aria-label': 'Ranger par' },
+          Object.entries(regroupements).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(k === tri), onclick: () => { triBar[profilVue] = k; dessiner(); } }, t.titre))));
+      remplacer(zone, commandes,
+        h('div', { class: 'carte bar-carte' }, groupesAffiches.length ? dessinerBar(groupesAffiches, {
+          choisi, ouvert,
+          surChoix: (pl, g) => {
+            const n = pl.bouteille.numero;
+            transition(() => { choisi = n; recherche = ''; champ.value = ''; deplies.add(g.cle); dessiner(); }, nommerRangee(g, n));
+          },
+          surDeplier: (g) => {
+            transition(() => { if (ouvert(g)) { deplies.delete(g.cle); if (g.places.some((pl) => pl.bouteille.numero === choisi)) choisi = null; } else deplies.add(g.cle); dessiner(); }, nommerRangee(g));
+          }
+        }) : h('p', { class: 'discret' }, 'Aucune bouteille ici : rangez-en depuis leur fiche ou ci-dessous.')),
+        autres ? h('p', { class: 'discret autres-profil' }, `+ ${autres} bouteille${autres > 1 ? 's' : ''} de ${profilVue === 'vin' ? 'spiritueux' : 'vin'} ici (voir la liste ou passez en ${profilVue === 'vin' ? 'Spiritueux' : 'Vins'}).`) : null);
     } else if (aGrille(r)) {
       const parEmplacement = new Map(ici.map((b) => [b.emplacement, b]));
       const rangs = [];
@@ -167,19 +205,50 @@ async function ecranDetail(core, el, { id }) {
         const trouve = bt.some(correspond);
         return h('li', { class: trouve ? 'trouve' : null }, h('a', { href: `#/fiche/${pid}` }, nomDe(bt[0])), h('span', { class: 'discret' }, ` · ${bt.length} · n° ${bt.map((b) => b.numero).join(', ')}`));
       });
-      remplacer(zone, bascule, h('div', { class: 'carte' }, lignes.length ? h('ul', { class: 'liste-simple' }, lignes) : h('p', { class: 'discret' }, 'Aucune bouteille ici.')));
+      remplacer(zone, bascule ? h('div', { class: 'commandes-rangement' }, bascule) : null, h('div', { class: 'carte' }, lignes.length ? h('ul', { class: 'liste-simple' }, lignes) : h('p', { class: 'discret' }, 'Aucune bouteille ici.')));
     }
     const premier = trouves[0];
     resultat.textContent = choisi || recherche ? `${trouves.length} bouteille${trouves.length > 1 ? 's' : ''}${premier?.emplacement ? ` · ${libelleEmplacement(r, premier.emplacement)}` : ''}` : '';
-    remplacer(carteChoix, ...(premier ? [h('a', { href: `#/fiche/${premier.produit_id}`, class: 'carte bouteille-choisie' },
-      emplacement(premier.numero, styleDe(premier)),
-      h('span', {}, h('strong', {}, nomDe(premier)), h('span', { class: 'discret bloc' }, detailChoix(premier))))] : []));
+    dessinerPanneau(premier);
   }
 
-  // Sous-titre de la bouteille choisie : lieu, ou origine et niveau pour le bar.
-  function detailChoix(b) {
-    if (vue() !== 'bar') return `${libelleEmplacement(r, b.emplacement) || r.nom} · voir le détail dans l'inventaire`;
+  // Panneau du haut : la bouteille choisie (ou la première trouvée), sinon la composition du rangement.
+  function dessinerPanneau(b) {
+    if (!b) {
+      const profilVue = core.profilCourant();
+      const dessinees = ici.filter((x) => produits.get(x.produit_id)?.profil === profilVue);
+      const parStyle = new Map();
+      for (const x of dessinees) { const s = styleDe(x); parStyle.set(s.titre, { s, n: (parStyle.get(s.titre)?.n || 0) + 1 }); }
+      const parts = [...parStyle.values()].sort((a, c) => c.n - a.n);
+      remplacer(panneau, h('div', { class: 'carte resume-rangement' },
+        h('strong', {}, `${dessinees.length} bouteille${dessinees.length > 1 ? 's' : ''}`),
+        h('span', { class: 'discret' }, dessinees.length ? 'Touchez une bouteille pour l’afficher ici.' : 'Rien à afficher pour ce profil.'),
+        parts.length ? h('div', { class: 'composition', role: 'img', 'aria-label': parts.map(({ s, n }) => `${n} ${s.titre}`).join(', ') },
+          parts.map(({ s, n }) => { const d = h('div', { title: s.titre }, `${n} ${s.titre.toLowerCase()}`); d.style.flex = String(n); d.style.background = s.fond; d.style.color = s.texte; return d; })) : null));
+      return;
+    }
     const p = produits.get(b.produit_id);
+    const visuel = h('div', { class: 'dessin' });
+    visuel.append(silhouette(formeDe(p), { produit: p, bouteille: b }));
+    const memes = ici.filter((x) => x.produit_id === b.produit_id).length;
+    const ou = vue() === 'bar' ? groupeDe(b)?.titre : libelleEmplacement(r, b.emplacement);
+    remplacer(panneau, h('div', { class: 'carte bouteille-choisie' },
+      visuel,
+      h('div', { class: 'texte' },
+        h('span', { class: 'numero' }, [`N° ${b.numero}`, ou].filter(Boolean).join(' · ')),
+        h('strong', {}, p ? nomComplet(p) : 'Inconnu'),
+        h('span', { class: 'discret bloc' }, detailChoix(b)),
+        h('span', { class: `etat-choix${p?.phase ? ` phase-${p.phase}` : ''}` }, [p?.phase ? CONSEILS_PHASE[p.phase] : null, `${memes} ici`].filter(Boolean).join(' · '))),
+      h('div', { class: 'actions-choix' },
+        h('a', { href: `#/fiche/${b.produit_id}`, class: 'bouton principal' }, 'Ouvrir la fiche'),
+        h('button', { type: 'button', class: 'bouton', onclick: () => { choisi = null; recherche = ''; champ.value = ''; dessiner(); } }, 'Fermer'))));
+  }
+
+  // Sous-titre de la bouteille choisie : appellation et couleur (vin), origine et niveau (spiritueux), ou lieu.
+  function detailChoix(b) {
+    const p = produits.get(b.produit_id);
+    if (vue() !== 'bar') return `${libelleEmplacement(r, b.emplacement) || r.nom} · voir le détail dans l'inventaire`;
+    if (p?.profil === 'vin') return [p.producteur, p.appellation || p.region, p.styleInfo?.titre?.toLowerCase()].filter(Boolean).join(' · ');
     const cl = Number(p?.extra?.volume_cl) || 70, niveau = b.etat === 'ouverte' ? b.niveau ?? 100 : 100;
     return [p?.region || DRAPEAUX[p?.pays]?.nom, b.etat === 'ouverte' ? `reste ${libelleNiveau(niveau)}` : 'pleine', `≈ ${versesRestants(niveau, cl)} verres`].filter(Boolean).join(' · ');
   }
@@ -245,7 +314,7 @@ async function ecranDetail(core, el, { id }) {
 
   const lienConnecte = r.type === 'montrouge' && core.moduleActif('montrouge')
     ? h('a', { href: `#/montrouge/${r.id}`, class: 'bouton principal grand' }, 'Casier connecté : capteurs en direct') : null;
-  core.ajouter(el, [lienConnecte, h('div', { class: 'recherche-casier' }, champ, resultat), zone, carteChoix, rangerIci, modifier]);
+  core.ajouter(el, [lienConnecte, panneau, h('div', { class: 'recherche-casier' }, champ, resultat), zone, rangerIci, modifier]);
   dessiner();
 }
 
